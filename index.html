@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VOIDRUN</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: monospace;
+      background: #050010;
+      color: #00f6ff;
+      overflow: hidden;
+    }
+
+    /* ====== ОБЩЕЕ ====== */
+    .screen {
+      position: absolute;
+      inset: 0;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      flex-direction: column;
+      text-align: center;
+    }
+    .screen.active { display: flex; }
+
+    button {
+      background: transparent;
+      border: 1px solid #00f6ff;
+      color: #00f6ff;
+      padding: 12px 24px;
+      margin: 10px;
+      font-size: 16px;
+    }
+
+    button:hover { background: #00f6ff; color: #000; }
+
+    h1.glitch {
+      font-size: 42px;
+      animation: glitch 1.5s infinite;
+    }
+
+    @keyframes glitch {
+      0% { text-shadow: 2px 0 magenta; }
+      50% { text-shadow: -2px 0 cyan; }
+      100% { text-shadow: 2px 0 magenta; }
+    }
+
+    /* ====== ИГРА ====== */
+    canvas { display: block; }
+    #hud {
+      position: fixed;
+      top: 10px;
+      left: 10px;
+      font-size: 14px;
+      z-index: 10;
+    }
+
+    /* ====== МОБИЛКА ====== */
+    #mobileControls {
+      position: fixed;
+      bottom: 20px;
+      width: 100%;
+      display: flex;
+      justify-content: space-around;
+    }
+
+    #mobileControls button {
+      width: 70px;
+      height: 70px;
+      border-radius: 50%;
+      font-size: 18px;
+    }
+  </style>
+</head>
+<body>
+
+<!-- ====== МЕНЮ ====== -->
+<div id="menu" class="screen active">
+  <h1 class="glitch">VOIDRUN</h1>
+  <p>Система повреждена</p>
+  <button onclick="startGame()">▶ Играть</button>
+  <button onclick="showRecords()">🏆 Рекорды</button>
+</div>
+
+<!-- ====== РЕКОРДЫ ====== -->
+<div id="records" class="screen">
+  <h1>Рекорды</h1>
+  <p id="bestScore">Лучший забег: 0</p>
+  <button onclick="backToMenu()">Назад</button>
+</div>
+
+<!-- ====== ИГРА ====== -->
+<div id="game" class="screen">
+  <div id="hud">
+    <div>Счёт: <span id="score">0</span></div>
+    <div>Энергия: <span id="energy">100</span></div>
+  </div>
+  <canvas id="canvas"></canvas>
+
+  <div id="mobileControls">
+    <button id="jumpBtn">⤒</button>
+    <button id="dashBtn">⇢</button>
+  </div>
+</div>
+
+<script>
+  const screens = {
+    menu: document.getElementById('menu'),
+    records: document.getElementById('records'),
+    game: document.getElementById('game')
+  };
+
+  function switchScreen(name) {
+    Object.values(screens).forEach(s => s.classList.remove('active'));
+    screens[name].classList.add('active');
+  }
+
+  function startGame() {
+    resetGame();
+    switchScreen('game');
+    loop();
+  }
+
+  function showRecords() {
+    document.getElementById('bestScore').textContent =
+      'Лучший забег: ' + (localStorage.bestScore || 0);
+    switchScreen('records');
+  }
+
+  function backToMenu() { switchScreen('menu'); }
+
+  /* ====== ИГРОВАЯ ЛОГИКА ====== */
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d');
+  const scoreEl = document.getElementById('score');
+  const energyEl = document.getElementById('energy');
+
+  function resize() {
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  let player, obstacles, score, energy, speed;
+
+  function resetGame() {
+    player = { x: 100, y: canvas.height - 120, w: 30, h: 30, vy: 0, onGround: true };
+    obstacles = [];
+    score = 0;
+    energy = 100;
+    speed = 6;
+  }
+
+  function spawnObstacle() {
+    obstacles.push({
+      x: canvas.width,
+      y: canvas.height - 60,
+      w: 20 + Math.random() * 40,
+      h: 20 + Math.random() * 40
+    });
+  }
+  setInterval(spawnObstacle, 1200);
+
+  const keys = {};
+  window.addEventListener('keydown', e => keys[e.code] = true);
+  window.addEventListener('keyup', e => keys[e.code] = false);
+
+  document.getElementById('jumpBtn').ontouchstart = () => keys.Space = true;
+  document.getElementById('jumpBtn').ontouchend = () => keys.Space = false;
+
+  document.getElementById('dashBtn').ontouchstart = () => keys.ShiftLeft = true;
+  document.getElementById('dashBtn').ontouchend = () => keys.ShiftLeft = false;
+
+  function loop() {
+    if (!screens.game.classList.contains('active')) return;
+
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    // Параллакс фон
+    ctx.fillStyle = '#12002a';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    // Прыжок
+    if (keys.Space && player.onGround) {
+      player.vy = -14;
+      player.onGround = false;
+    }
+
+    // Дэш (способность)
+    if (keys.ShiftLeft && energy > 0) {
+      speed = 12;
+      energy -= 1;
+    } else {
+      speed = 6;
+      energy = Math.min(100, energy + 0.2);
+    }
+
+    player.vy += 0.7;
+    player.y += player.vy;
+
+    if (player.y + player.h >= canvas.height - 60) {
+      player.y = canvas.height - 60 - player.h;
+      player.vy = 0;
+      player.onGround = true;
+    }
+
+    ctx.fillStyle = '#ff00ff';
+    ctx.fillRect(player.x, player.y, player.w, player.h);
+
+    // Земля
+    ctx.fillStyle = '#00f6ff';
+    ctx.fillRect(0, canvas.height - 60, canvas.width, 2);
+
+    // Препятствия
+    ctx.fillStyle = '#ffffff';
+    for (let i = obstacles.length - 1; i >= 0; i--) {
+      const o = obstacles[i];
+      o.x -= speed;
+      ctx.fillRect(o.x, o.y - o.h, o.w, o.h);
+
+      if (
+        player.x < o.x + o.w &&
+        player.x + player.w > o.x &&
+        player.y < o.y &&
+        player.y + player.h > o.y - o.h
+      ) {
+        localStorage.bestScore = Math.max(score, localStorage.bestScore || 0);
+        switchScreen('menu');
+        return;
+      }
+
+      if (o.x + o.w < 0) obstacles.splice(i, 1);
+    }
+
+    score++;
+    scoreEl.textContent = score;
+    energyEl.textContent = Math.floor(energy);
+
+    requestAnimationFrame(loop);
+  }
+</script>
+</body>
+</html>
